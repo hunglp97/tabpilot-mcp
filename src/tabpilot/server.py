@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 from typing import Any, Callable
 
 from . import __version__
@@ -46,6 +47,7 @@ def create_server(config: Config | None = None) -> Server:
     if SDK_MAJOR >= 2:
         kwargs["version"] = __version__
     mcp = Server(**kwargs)
+    takes_structured_output = "structured_output" in inspect.signature(mcp.tool).parameters
 
     def tool(fn: Callable[..., Any]) -> Callable[..., Any]:
         """Register ``fn`` as a tool, turning known failures into readable text.
@@ -67,6 +69,10 @@ def create_server(config: Config | None = None) -> Server:
             except ValueError as exc:
                 return f"ERROR [BAD_ARGUMENT] {exc}"
 
+        # Tools annotated ``-> Any`` can return an Image, which some SDK versions
+        # (mcp 2.3, the newest on Python 3.10) fail to serialize as structured output.
+        if takes_structured_output and fn.__annotations__.get("return") in (Any, "Any"):
+            return mcp.tool(structured_output=False)(wrapper)
         return mcp.tool()(wrapper)
 
     # --- status --------------------------------------------------------------
